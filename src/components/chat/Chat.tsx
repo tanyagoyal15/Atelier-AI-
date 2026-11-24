@@ -5,6 +5,8 @@ import { mockStream } from "@/lib/mockStream";
 import { Span } from "next/dist/trace";
 import { abort } from "process";
 
+const FAIL_RATE = 1;
+
 type Role = "user" | "assistant";
 type Status = "streaming" | "done" | "error" | "stopped";
 type Message = {
@@ -37,7 +39,13 @@ const initial: Message[] = [
   },
 ];
 
-function MessageBubble({ message }: { message: Message }) {
+function MessageBubble({
+  message,
+  onRetry,
+}: {
+  message: Message;
+  onRetry?: () => void;
+}) {
   const isUser = message.role === "user";
   const isWaiting = message.status === "streaming" && message.content === "";
 
@@ -63,6 +71,24 @@ function MessageBubble({ message }: { message: Message }) {
       {message.status === "stopped" && (
         <span className="mt-1 text-xs text-neutral-400">Stopped</span>
       )}
+
+      {message.status === "error" && (
+        <div className="mt-1 flex items-center gap-2 text-xs">
+          <span className="text-red-600">
+            {message.error ?? "Something went wrong"}
+          </span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              aria-label="Retry reply"
+              className="rounded border border-neutral-300 px-2 py-0.5 text-neutral-700"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -86,14 +112,34 @@ export default function Chat() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    for await (const token of mockStream(controller.signal, 0)) {
-      if (controller.signal.aborted) break;
-      patchMessage(botId, (m) => ({ content: m.content + token }));
-    }
+    try {
+      for await (const token of mockStream(controller.signal, FAIL_RATE)) {
+        if (controller.signal.aborted) break;
+        patchMessage(botId, (m) => ({ content: m.content + token }));
+      }
 
+      patchMessage(botId, () => ({
+        status: controller.signal.aborted ? "stopped" : "done",
+      }));
+    } catch (err) {
+      if (controller.signal.aborted) {
+        patchMessage(botId, () => ({ status: "stopped" }));
+      } else {
+        patchMessage(botId, () => ({
+          status: "error",
+          error: err instanceof Error ? err.message : "Something went wrong.",
+        }));
+      }
+    }
+  }
+
+  function handleRetry(botId: string) {
     patchMessage(botId, () => ({
-      status: controller.signal.aborted ? "stopped" : "done",
+      content: "",
+      status: "streaming",
+      error: undefined,
     }));
+    startReply(botId);
   }
 
   function handleStop() {
@@ -127,8 +173,14 @@ export default function Chat() {
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-neutral-200">
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {messages.map((m) => (
-          <MessageBubble key={m.id} message={m} />
+        {messages.map((m, i) => (
+          <MessageBubble
+            key={m.id}
+            message={m}
+            onRetry={
+              i === messages.length - 1 ? () => handleRetry(m.id) : undefined
+            }
+          />
         ))}
       </div>
 
