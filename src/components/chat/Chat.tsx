@@ -60,6 +60,16 @@ export default function Chat() {
       ...prev,
       { id: crypto.randomUUID(), role: "user", content: text, status: "done" },
     ]);
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: "Let me find something for you",
+        status: "done",
+      },
+    ]);
     setInput("");
   }
 
