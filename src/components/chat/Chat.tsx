@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { mockStream } from "@/lib/mockStream";
 
 type Role = "user" | "assistant";
 type Status = "streaming" | "done" | "error" | "stopped";
@@ -50,27 +51,37 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>(initial);
   const [input, setInput] = useState("");
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  function patchMessage(id: string, patch: (m: Message) => Partial<Message>) {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)),
+    );
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     const text = input.trim();
     if (!text) return;
 
-    setMessages((prev) => [
-      ...prev,
-      { id: crypto.randomUUID(), role: "user", content: text, status: "done" },
-    ]);
+    const botId = crypto.randomUUID();
 
     setMessages((prev) => [
       ...prev,
+      { id: crypto.randomUUID(), role: "user", content: text, status: "done" },
       {
-        id: crypto.randomUUID(),
+        id: botId,
         role: "assistant",
-        content: "Let me find something for you",
-        status: "done",
+        content: "",
+        status: "streaming",
       },
     ]);
+
     setInput("");
+
+    const controller = new AbortController();
+    for await (const token of mockStream(controller.signal, 0)) {
+      patchMessage(botId, (m) => ({ content: m.content + token }));
+    }
   }
 
   return (
