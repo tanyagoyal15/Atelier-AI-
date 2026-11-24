@@ -1,5 +1,7 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
+
 type Role = "user" | "assistant";
 type Status = "streaming" | "done" | "error" | "stopped";
 type Message = {
@@ -45,13 +47,49 @@ function MessageBubble({ message }: { message: Message }) {
 }
 
 export default function Chat() {
+  const [messages, setMessages] = useState<Message[]>(initial);
+  const [input, setInput] = useState("");
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    const text = input.trim();
+    if (!text) return;
+
+    setMessages((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), role: "user", content: text, status: "done" },
+    ]);
+    setInput("");
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-neutral-200">
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {initial.map((m) => (
+        {messages.map((m) => (
           <MessageBubble key={m.id} message={m} />
         ))}
       </div>
+
+      {/* FORM */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex items-end gap-2 border-t border-neutral-200 p-3"
+      >
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          rows={1}
+          placeholder="Ask about a look"
+          className="flex-1 resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900"
+        ></textarea>
+        <button
+          type="submit"
+          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm text-white cursor-pointer"
+        >
+          Send
+        </button>
+      </form>
     </div>
   );
 }
