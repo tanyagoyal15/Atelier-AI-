@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { mockStream } from "@/lib/mockStream";
+import { Span } from "next/dist/trace";
+import { abort } from "process";
 
 type Role = "user" | "assistant";
 type Status = "streaming" | "done" | "error" | "stopped";
@@ -37,12 +39,30 @@ const initial: Message[] = [
 
 function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "user";
+  const isWaiting = message.status === "streaming" && message.content === "";
 
   return (
     <div
-      className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${isUser ? "ml-auto bg-neutral-900 text-white" : "mr-auto bg-neutral-100 text-neutral-900"}`}
+      className={`flex max-w-[78%] flex-col ${isUser ? "ml-auto items-end" : "mr-auto items-start"}`}
     >
-      {message.content}
+      <div
+        className={`whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+          isUser
+            ? "bg-neutral-900 text-white"
+            : "bg-neutral-100 text-neutral-900"
+        }`}
+      >
+        {isWaiting ? (
+          <span className="animate-pulse tracking-widest">•••</span>
+        ) : (
+          message.content || (
+            <span className="italic text-neutral-400">No reply</span>
+          )
+        )}
+      </div>
+      {message.status === "stopped" && (
+        <span className="mt-1 text-xs text-neutral-400">Stopped</span>
+      )}
     </div>
   );
 }
@@ -51,17 +71,40 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>(initial);
   const [input, setInput] = useState("");
 
+  const abortRef = useRef<AbortController | null>(null);
+
+  const isStreaming = messages.at(-1)?.status === "streaming";
+
   function patchMessage(id: string, patch: (m: Message) => Partial<Message>) {
     setMessages((prev) =>
       prev.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)),
     );
   }
 
+  async function startReply(botId: string) {
+    abortRef.current?.abort(); // cancel any older stream
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    for await (const token of mockStream(controller.signal, 0)) {
+      if (controller.signal.aborted) break;
+      patchMessage(botId, (m) => ({ content: m.content + token }));
+    }
+
+    patchMessage(botId, () => ({
+      status: controller.signal.aborted ? "stopped" : "done",
+    }));
+  }
+
+  function handleStop() {
+    abortRef.current?.abort();
+  }
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     const text = input.trim();
-    if (!text) return;
+    if (!text || isStreaming) return;
 
     const botId = crypto.randomUUID();
 
@@ -78,10 +121,7 @@ export default function Chat() {
 
     setInput("");
 
-    const controller = new AbortController();
-    for await (const token of mockStream(controller.signal, 0)) {
-      patchMessage(botId, (m) => ({ content: m.content + token }));
-    }
+    await startReply(botId);
   }
 
   return (
@@ -104,12 +144,24 @@ export default function Chat() {
           placeholder="Ask about a look"
           className="flex-1 resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900"
         ></textarea>
-        <button
-          type="submit"
-          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm text-white cursor-pointer"
-        >
-          Send
-        </button>
+        {isStreaming ? (
+          <button
+            type="button" // type = button in stop here matters as any button inside a form defaults to submit, so without it, stop would also submit the form.
+            onClick={handleStop}
+            aria-label="Stop reply"
+            className="rounded-lg border border-neutral-300 px-4 py-2 text-sm text-neutral-900"
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!input.trim()}
+            className="rounded-lg bg-neutral-900 px-4 py-2 text-sm text-white disabled:opacity-40"
+          >
+            Send
+          </button>
+        )}
       </form>
     </div>
   );
