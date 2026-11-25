@@ -274,10 +274,18 @@
 
 "use client";
 
-import { useReducer, useRef, useState, type FormEvent } from "react";
-import { mockStream } from "@/lib/mockStream";
+import {
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+// import { mockStream } from "@/lib/mockStream";
+import { fetchStream, type ChatTurn } from "@/lib/fetchStream";
 
-const FAIL_RATE = 1; // set to 0.15 when done testing errors
+// const FAIL_RATE = 0.15; // set to 0.15 when done testing errors
 
 type Role = "user" | "assistant";
 type Status = "streaming" | "done" | "stopped" | "error";
@@ -357,6 +365,16 @@ const initial: Message[] = [
   },
 ];
 
+function toHistory(list: Message[]): ChatTurn[] {
+  return list
+    .filter(
+      (m) =>
+        m.content.trim() !== "" &&
+        (m.status === "done" || m.status === "stopped"),
+    )
+    .map((m) => ({ role: m.role, content: m.content }));
+}
+
 function MessageBubble({
   message,
   onRetry,
@@ -415,17 +433,55 @@ function MessageBubble({
 export default function Chat() {
   const [messages, dispatch] = useReducer(reducer, initial);
   const [input, setInput] = useState("");
+  const [showJump, setShowJump] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true); // is the user near the bottom
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const isStreaming = messages.at(-1)?.status === "streaming";
 
-  async function startReply(botId: string) {
+  useEffect(() => {
+    const el = listRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [messages]);
+
+  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
+    }
+  }
+
+  useEffect(() => {
+    if (!isStreaming) textareaRef.current?.focus();
+  }, [isStreaming]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  function handleScroll() {
+    const el = listRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickRef.current = nearBottom;
+    setShowJump(!nearBottom);
+  }
+
+  function jumpToLatest() {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    stickRef.current = true;
+    setShowJump(false);
+  }
+
+  async function startReply(botId: string, history: ChatTurn[]) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      for await (const token of mockStream(controller.signal, FAIL_RATE)) {
+      for await (const token of fetchStream(history, controller.signal)) {
         if (controller.signal.aborted) break;
         dispatch({ type: "APPEND", id: botId, token });
       }
@@ -452,10 +508,17 @@ export default function Chat() {
     const text = input.trim();
     if (!text || isStreaming) return;
 
+    stickRef.current = true;
+    setShowJump(false);
+
     const botId = crypto.randomUUID();
+    const history: ChatTurn[] = [
+      ...toHistory(messages),
+      { role: "user", content: text },
+    ];
     dispatch({ type: "SEND", text, userId: crypto.randomUUID(), botId });
     setInput("");
-    await startReply(botId);
+    await startReply(botId, history);
   }
 
   function handleStop() {
@@ -463,22 +526,40 @@ export default function Chat() {
   }
 
   function handleRetry(botId: string) {
+    const idx = messages.findIndex((m) => m.id === botId);
+    const history = toHistory(messages.slice(0, idx));
     dispatch({ type: "RETRY", id: botId });
-    startReply(botId);
+    startReply(botId, history);
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-neutral-200">
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {messages.map((m, i) => (
-          <MessageBubble
-            key={m.id}
-            message={m}
-            onRetry={
-              i === messages.length - 1 ? () => handleRetry(m.id) : undefined
-            }
-          />
-        ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={listRef}
+          onScroll={handleScroll}
+          className="flex flex-1 flex-col gap-3 overflow-y-auto p-4"
+        >
+          {messages.map((m, i) => (
+            <MessageBubble
+              key={m.id}
+              message={m}
+              onRetry={
+                i === messages.length - 1 ? () => handleRetry(m.id) : undefined
+              }
+            />
+          ))}
+        </div>
+
+        {showJump && (
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-neutral-300 bg-white px-3 py-1 text-xs text-neutral-700 shadow-sm"
+          >
+            ↓ Jump to latest
+          </button>
+        )}
       </div>
 
       <form
@@ -487,9 +568,12 @@ export default function Chat() {
       >
         <textarea
           value={input}
+          ref={textareaRef}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
           rows={1}
           placeholder="Ask about a look"
+          aria-label="Message"
           disabled={isStreaming}
           className="flex-1 resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-900 disabled:bg-neutral-50"
         />
