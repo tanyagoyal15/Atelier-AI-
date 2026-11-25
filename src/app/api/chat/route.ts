@@ -29,28 +29,47 @@ export async function POST(req: Request) {
     });
   }
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM }] },
-          // Gemini calls the assistant "model"
-          contents: messages.map((m) => ({
-            role: m.role === "assistant" ? "model" : "user",
-            parts: [{ text: m.content }],
-          })),
-          generationConfig: { maxOutputTokens: 800 },
-        }),
-        signal: req.signal,
-      },
+  // Try the main model; if Google says it's busy (503) or limited (429), try the backup
+  const models = [model, process.env.GEMINI_FALLBACK_MODEL].filter(
+    Boolean,
+  ) as string[];
+  let upstream: Response | null = null;
+
+  for (const m of models) {
+    try {
+      upstream = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${m}:streamGenerateContent?alt=sse`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM }] },
+            contents: messages.map((msg) => ({
+              role: msg.role === "assistant" ? "model" : "user",
+              parts: [{ text: msg.content }],
+            })),
+            generationConfig: { maxOutputTokens: 800 },
+          }),
+          // stop if the user clicks Stop, or if Google takes over 30 s to start
+          signal: AbortSignal.any([req.signal, AbortSignal.timeout(30_000)]),
+        },
+      );
+    } catch {
+      upstream = null;
+      continue; // network error or timeout: try the next model
+    }
+    if (upstream.status !== 503 && upstream.status !== 429) break; // good answer, or a real error
+    console.error(
+      `Model ${m} busy (${upstream.status}):`,
+      await upstream.text(),
     );
-  } catch {
-    return new Response("Could not reach the AI service.", { status: 502 });
   }
+
+  if (!upstream)
+    return new Response("Could not reach the AI service.", { status: 502 });
 
   if (upstream.status === 429) {
     return new Response(
