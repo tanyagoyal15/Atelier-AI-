@@ -2,20 +2,26 @@ import "server-only";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
+export type InlineImage = { mimeType: string; data: string };
+
 type GenerateJSONArgs = {
   system: string;
   prompt: string;
   schema: Record<string, unknown>; // Gemini responseSchema (OpenAPI subset)
+  images?: InlineImage[];
   maxOutputTokens?: number;
   temperature?: number;
+  timeoutMs?: number;
 };
 
 export async function generateJSON({
   system,
   prompt,
   schema,
+  images = [],
   maxOutputTokens = 2048,
   temperature = 0.2,
+  timeoutMs = 20_000,
 }: GenerateJSONArgs): Promise<unknown> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY missing");
@@ -34,7 +40,15 @@ export async function generateJSON({
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [
+          {
+            role: "user",
+            parts: [
+              ...images.map((img) => ({ inlineData: img })),
+              { text: prompt },
+            ],
+          },
+        ],
         generationConfig: {
           temperature,
           maxOutputTokens,
@@ -42,7 +56,7 @@ export async function generateJSON({
           responseSchema: schema,
         },
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     // Overloaded or rate-limited: try the next model
