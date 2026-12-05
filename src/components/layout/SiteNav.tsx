@@ -3,6 +3,7 @@ import Link from "next/link";
 const links = [
   { href: "/chat", label: "Stylist chat" },
   { href: "/products", label: "Products" },
+  { href: "/studio", label: "Catalog Studio" },
 ];
 
 export default function SiteNav() {
