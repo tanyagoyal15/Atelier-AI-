@@ -14,10 +14,10 @@ const features = [
     status: "Live",
   },
   {
-    href: "#",
+    href: "/studio",
     title: "Catalog Studio",
     concept: "Photo → product attributes (multimodal)",
-    status: "Next",
+    status: "Live",
   },
   {
     href: "#",
