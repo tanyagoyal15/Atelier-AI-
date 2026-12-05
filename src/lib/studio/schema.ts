@@ -9,6 +9,9 @@ export const PRODUCT_TYPES = [
   "kurta-set",
   "sharara-set",
   "gown",
+  "co-ord-set",
+  "indo-western-set",
+  "skirt-set",
   "dupatta",
   "other",
 ] as const;
@@ -56,11 +59,11 @@ export const Enrichment = z.object({
   neckline: z.string().max(40),
   sleeves: z.string().max(40),
   title: z.string().min(10).max(70),
-  description: z.string().min(200).max(900),
-  altText: z.string().min(20).max(125),
+  description: z.string().min(120).max(900),
+  altText: z.string().min(15).max(125),
   seoTitle: z.string().min(10).max(60),
-  metaDescription: z.string().min(50).max(160),
-  tags: z.array(z.string().min(2).max(30)).min(3).max(10),
+  metaDescription: z.string().min(40).max(160),
+  tags: z.array(z.string().min(2).max(30)).min(1).max(10),
   uncertain: z.array(z.enum(REVIEWABLE_FIELDS)),
 });
 

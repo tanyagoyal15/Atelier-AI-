@@ -39,7 +39,28 @@ export async function POST(req: Request) {
   const data = Buffer.from(await file.arrayBuffer()).toString("base64");
   const result = await enrichProduct({ mimeType: file.type, data }, notes);
 
-  return result.ok
-    ? NextResponse.json(result.data)
-    : NextResponse.json({ error: result.error }, { status: 502 });
+  if (result.ok) {
+    return NextResponse.json(result.data, {
+      headers: { "x-cache": result.cached ? "HIT" : "MISS" },
+    });
+  }
+
+  const STATUS: Record<string, number> = {
+    not_apparel: 422,
+    blocked: 422,
+    overloaded: 503,
+    timeout: 504,
+    invalid_output: 502,
+    invalid_json: 502,
+    bad_request: 500,
+    unknown: 500,
+  };
+  return NextResponse.json(
+    { error: result.error, kind: result.kind },
+    {
+      status: STATUS[result.kind] ?? 500,
+      headers:
+        result.kind === "overloaded" ? { "Retry-After": "30" } : undefined,
+    },
+  );
 }
