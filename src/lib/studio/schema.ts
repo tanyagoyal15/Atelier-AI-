@@ -1,51 +1,11 @@
 import { title } from "process";
 import { z } from "zod";
-
-// Fixed vocabulary: search and filters depend on these exact values
-export const PRODUCT_TYPES = [
-  "lehenga",
-  "saree",
-  "anarkali",
-  "kurta-set",
-  "sharara-set",
-  "gown",
-  "co-ord-set",
-  "indo-western-set",
-  "skirt-set",
-  "dupatta",
-  "other",
-] as const;
-export const EMBELLISHMENTS = [
-  "zardozi",
-  "dabka",
-  "gota-patti",
-  "sequin",
-  "mirror",
-  "resham",
-  "pearl",
-  "beads",
-  "print",
-  "none",
-] as const;
-export const OCCASIONS = [
-  "wedding",
-  "sangeet",
-  "mehendi",
-  "haldi",
-  "reception",
-  "festive",
-  "cocktail",
-] as const;
-export const REVIEWABLE_FIELDS = [
-  "productType",
-  "colors",
-  "fabric",
-  "embellishments",
-  "occasions",
-  "silhouette",
-  "neckline",
-  "sleeves",
-] as const;
+import {
+  PRODUCT_TYPES,
+  EMBELLISHMENTS,
+  OCCASIONS,
+  REVIEWABLE_FIELDS,
+} from "./taxonomy";
 
 // Zod: enforces the rules (lengths, counts) that Gemini's schema can't
 export const Enrichment = z.object({
