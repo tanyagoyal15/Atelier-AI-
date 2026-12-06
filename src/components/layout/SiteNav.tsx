@@ -4,6 +4,7 @@ const links = [
   { href: "/chat", label: "Stylist chat" },
   { href: "/products", label: "Products" },
   { href: "/studio", label: "Catalog Studio" },
+  { href: "/search", label: "Search" },
 ];
 
 export default function SiteNav() {
