@@ -20,10 +20,10 @@ const features = [
     status: "Live",
   },
   {
-    href: "#",
+    href: "/search",
     title: "Semantic search",
     concept: "Embeddings + vector search",
-    status: "Soon",
+    status: "Live",
   },
 ];
 
